@@ -93,8 +93,8 @@ fn parse_string_list(
     }
 }
 
-/// Parse EmissionQuery from JSON payload
-fn parse_emission_query_from_json(provider: &str, json_payload: &str) -> Result<EmissionQuery> {
+/// Parse EmissionQuery from the JSON payload accepted by `get_emissions`
+pub fn parse_emission_query_from_json(provider: &str, json_payload: &str) -> Result<EmissionQuery> {
     let payload: HashMap<String, serde_json::Value> =
         serde_json::from_str(json_payload).map_err(CarbemError::Json)?;
 

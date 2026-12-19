@@ -6,6 +6,8 @@
 # Cargo.lock for libraries
 # Note: For applications, you might want to commit Cargo.lock
 Cargo.lock
+# The MCP server is an application: pin its dependencies
+!mcp/carbem-mcp/Cargo.lock
 
 # IDE files
 .vscode/

@@ -80,7 +80,7 @@ pub use providers::oci::{
 pub use providers::scaleway::{ScalewayConfig, ScalewayProvider, ScalewayQueryConfig};
 
 // Export FFI functions for Python/TS bindings
-pub use ffi::get_emissions;
+pub use ffi::{get_emissions, parse_emission_query_from_json};
 
 /// Get carbon emissions from cloud providers (Python-compatible function)
 #[pyfunction]
