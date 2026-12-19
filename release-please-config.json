@@ -8,7 +8,7 @@
       "package-name": "carbem",
       "extra-files": [
         { "type": "toml", "path": "pyproject.toml", "jsonpath": "$.project.version" },
-        { "type": "toml", "path": "mcp/carbem-mcp/Cargo.lock", "jsonpath": "$.package[?(@.name == 'carbem')].version" }
+        { "type": "toml", "path": "mcp/carbem-mcp/Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'carbem')].version" }
       ]
     }
   }
