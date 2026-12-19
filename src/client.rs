@@ -6,6 +6,7 @@ use crate::providers::CarbonProvider;
 use crate::providers::azure::AzureConfig;
 use crate::providers::ibm::IbmConfig;
 use crate::providers::registry::ProviderRegistry;
+use crate::providers::scaleway::ScalewayConfig;
 use serde_json::json;
 use std::marker::PhantomData;
 
@@ -85,6 +86,34 @@ impl CarbemClientBuilder<Empty> {
         let config = IbmConfig { api_key };
         self.with_ibm(config)
     }
+
+    /// Add Scaleway provider with explicit config
+    pub fn with_scaleway(
+        mut self,
+        config: ScalewayConfig,
+    ) -> Result<CarbemClientBuilder<Configured>> {
+        let provider = self.registry.create_provider("scaleway", json!(config))?;
+        self.providers.push(provider);
+        Ok(CarbemClientBuilder {
+            registry: self.registry,
+            providers: self.providers,
+            _state: PhantomData,
+        })
+    }
+
+    /// Add Scaleway provider from environment
+    pub fn with_scaleway_from_env(self) -> Result<CarbemClientBuilder<Configured>> {
+        let secret_key = std::env::var("SCW_SECRET_KEY")
+            .or_else(|_| std::env::var("CARBEM_SCW_SECRET_KEY"))
+            .map_err(|_| {
+                CarbemError::Config(
+                    "SCW_SECRET_KEY or CARBEM_SCW_SECRET_KEY environment variable not set"
+                        .to_string(),
+                )
+            })?;
+
+        self.with_scaleway(ScalewayConfig { secret_key })
+    }
 }
 
 impl CarbemClientBuilder<Configured> {
@@ -98,6 +127,13 @@ impl CarbemClientBuilder<Configured> {
     /// Add another IBM provider
     pub fn with_ibm(mut self, config: IbmConfig) -> Result<Self> {
         let provider = self.registry.create_provider("ibm", json!(config))?;
+        self.providers.push(provider);
+        Ok(self)
+    }
+
+    /// Add another Scaleway provider
+    pub fn with_scaleway(mut self, config: ScalewayConfig) -> Result<Self> {
+        let provider = self.registry.create_provider("scaleway", json!(config))?;
         self.providers.push(provider);
         Ok(self)
     }

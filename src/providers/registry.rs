@@ -6,6 +6,7 @@ use crate::error::{CarbemError, Result};
 use crate::providers::CarbonProvider;
 use crate::providers::azure::{AzureConfig, AzureProvider};
 use crate::providers::ibm::{IbmConfig, IbmProvider};
+use crate::providers::scaleway::{ScalewayConfig, ScalewayProvider};
 
 /// Type alias for provider factory functions
 type ProviderFactory =
@@ -26,6 +27,7 @@ impl ProviderRegistry {
         // Register built-in providers
         registry.register_azure();
         registry.register_ibm();
+        registry.register_scaleway();
 
         registry
     }
@@ -54,6 +56,19 @@ impl ProviderRegistry {
         });
 
         self.factories.insert("ibm".to_string(), factory);
+    }
+
+    /// Register Scaleway provider factory
+    fn register_scaleway(&mut self) {
+        let factory: ProviderFactory = Box::new(|config_json| {
+            let config: ScalewayConfig = serde_json::from_value(config_json)
+                .map_err(|e| CarbemError::Config(format!("Invalid Scaleway config: {}", e)))?;
+
+            let provider = ScalewayProvider::new(config)?;
+            Ok(Box::new(provider) as Box<dyn CarbonProvider + Send + Sync>)
+        });
+
+        self.factories.insert("scaleway".to_string(), factory);
     }
 
     /// Register a custom provider factory
@@ -122,6 +137,16 @@ mod tests {
 
         let result = registry.create_provider("ibm", config);
         assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_scaleway_provider_creation() {
+        let registry = ProviderRegistry::new();
+        let provider = registry
+            .create_provider("scaleway", json!({"secret_key": "test-secret"}))
+            .unwrap();
+        assert_eq!(provider.name(), "scaleway");
+        assert!(provider.is_configured());
     }
 
     #[test]

@@ -4,6 +4,7 @@ pub mod azure;
 pub mod config;
 pub mod ibm;
 pub mod registry;
+pub mod scaleway;
 
 use crate::error::Result;
 use crate::models::{CarbonEmission, EmissionQuery};

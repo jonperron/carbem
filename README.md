@@ -192,6 +192,26 @@ async fn main() -> carbem::Result<()> {
 - **Report Types**: All report type from [the API](https://learn.microsoft.com/en-us/azure/carbon-optimization/api-export-data?source=recommendations&tabs=OverallSummaryReport#report-types) are supported.
 - **Queries**: All [query parameters](https://learn.microsoft.com/en-us/azure/carbon-optimization/api-export-data?source=recommendations&tabs=OverallSummaryReport#export-emissions-api-parameters) are supported.
 
+### Scaleway ✅
+
+Uses the [Environmental Footprint API](https://www.scaleway.com/en/developers/api/environmental-footprint/) (`v1alpha1`). Returns one emission per SKU (kgCO₂e); water usage (m³), project, zone and product category are in `metadata.provider_data`.
+
+- **Config**: `{"secret_key": "..."}`, or `SCW_SECRET_KEY` / `CARBEM_SCW_SECRET_KEY` with `with_scaleway_from_env()`.
+- **Query**: `organization_id` (required), optional `project_ids`, `zones`, `product_categories`. `regions` (e.g. `fr-par`) and `services` (service categories such as `compute`, `storage`) map to the API filters.
+
+```python
+result = carbem.get_emissions_py(
+    "scaleway",
+    json.dumps({"secret_key": "your-secret-key"}),
+    json.dumps({
+        "start_date": "2025-05-01T00:00:00Z",
+        "end_date": "2025-06-01T00:00:00Z",
+        "regions": ["fr-par"],
+        "organization_id": "your-organization-id",
+    }),
+)
+```
+
 ###  Google Cloud Platform
 
 Google Cloud Platform is not supported at the moment (October 11th 2025). Data are available only after exporting them to BigQuery as discussed in [this page](https://cloud.google.com/carbon-footprint/docs/api). Thus, one will need to make a query to the BigQuery API, which makes a standard implementation not possible at the moment.
@@ -205,6 +225,7 @@ AWS is not supported at the moment (October 11th 2025). Data are available in S3
 - [x] Core library infrastructure
 - [x] Azure Carbon Emission Reports API
 - [x] IBM Cloud Carbon Calculator
+- [x] Scaleway Environmental Footprint
 - [ ] Amazon Web Services (AWS)
 - [ ] Google Cloud Platform (GCP)
 - [ ] Additional providers planned
