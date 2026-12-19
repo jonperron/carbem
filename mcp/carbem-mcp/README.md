@@ -10,6 +10,23 @@ cd mcp/carbem-mcp
 cargo build --release   # binary: target/release/carbem-mcp
 ```
 
+### Docker
+
+From the repository root (the server builds against the carbem crate in this repo):
+
+```bash
+docker build -t carbem-mcp .
+docker run -i --rm -e AZURE_TOKEN=... carbem-mcp
+```
+
+## Glama
+
+The repository is set up for hosting on [Glama](https://glama.ai): `glama.json`
+and the `Dockerfile` are at the repository root. Glama runs the stdio server and
+exposes it over Streamable HTTP. The server starts and lists its tools with no
+environment variables set. To make real queries, set the credentials below in
+the Glama deployment environment.
+
 ## Credentials
 
 The server reads credentials from its environment. They are never passed as tool

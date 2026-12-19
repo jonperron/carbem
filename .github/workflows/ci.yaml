@@ -44,3 +44,51 @@ jobs:
       uses: actions/checkout@v4
     - name: Run clippy
       run: cargo clippy --all-targets --all-features -- -D warnings
+
+  # The MCP server is a separate crate (not a workspace member), so the jobs
+  # above do not cover it.
+  mcp:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mcp/carbem-mcp
+    steps:
+    - name: Checkout source code
+      uses: actions/checkout@v4
+    - name: Run rustfmt
+      run: cargo fmt -- --check
+    - name: Run clippy
+      run: cargo clippy --all-targets --locked -- -D warnings
+    - name: Run tests
+      run: cargo test --locked
+    - name: Build
+      run: cargo build --release --locked
+
+  mcp-docker:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout source code
+      uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - uses: docker/setup-buildx-action@v3
+    - name: Build image
+      uses: docker/build-push-action@v6
+      with:
+        context: .
+        file: Dockerfile
+        load: true
+        tags: carbem-mcp:ci
+        cache-from: type=gha
+        cache-to: type=gha,mode=max
+    - name: Stdio smoke test (no env vars, as Glama introspects)
+      run: |
+        set -euo pipefail
+        out=$(printf '%s\n' \
+          '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}' \
+          '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+          '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+          | timeout 30 docker run -i --rm carbem-mcp:ci)
+        echo "$out"
+        tools=$(echo "$out" | jq -r 'select(.id == 2) | .result.tools[].name' | sort | tr '\n' ' ')
+        test "$tools" = "get_emissions "

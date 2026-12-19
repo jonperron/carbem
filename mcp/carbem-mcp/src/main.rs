@@ -73,7 +73,13 @@ impl CarbemServer {
     }
 
     #[tool(
-        description = "Get carbon emissions (kg CO2eq) from a cloud provider. Returns a JSON array of emission records."
+        description = "Get carbon emissions (kg CO2eq) from a cloud provider. Returns a JSON array of emission records.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = true
+        )
     )]
     async fn get_emissions(
         &self,
