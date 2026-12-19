@@ -3,6 +3,8 @@ name: Release
 on:
   push:
     branches: [main]
+  # Re-run the PyPI publish for the current main version when a release's build failed.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -33,7 +35,7 @@ jobs:
   build-wheels:
     runs-on: ${{ matrix.os }}
     needs: release-please
-    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    if: ${{ needs.release-please.outputs.release_created == 'true' || github.event_name == 'workflow_dispatch' }}
     permissions:
       contents: read
     strategy:
@@ -43,7 +45,8 @@ jobs:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             platform: linux
-          - os: ubuntu-latest
+          # Native ARM runner: aws-lc-sys needs a C compiler for the target.
+          - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
             platform: linux
           # Windows
@@ -87,7 +90,7 @@ jobs:
   build-sdist:
     runs-on: ubuntu-latest
     needs: release-please
-    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    if: ${{ needs.release-please.outputs.release_created == 'true' || github.event_name == 'workflow_dispatch' }}
     permissions:
       contents: read
     steps:
@@ -102,7 +105,7 @@ jobs:
         run: pip install maturin
 
       - name: Build sdist
-        run: maturin sdist --out dist -i python3.13
+        run: maturin sdist --out dist
 
       - name: Upload sdist
         uses: actions/upload-artifact@v4
