@@ -8,12 +8,15 @@ use crate::providers::ibm::IbmConfig;
 use crate::providers::registry::ProviderRegistry;
 use crate::providers::scaleway::ScalewayConfig;
 use serde_json::json;
+use std::collections::HashMap;
 use std::marker::PhantomData;
 
 /// Type-safe builder for CarbemClient
 pub struct CarbemClientBuilder<State> {
     registry: ProviderRegistry,
     providers: Vec<Box<dyn CarbonProvider + Send + Sync>>,
+    // Account labels by index into `providers`
+    labels: HashMap<usize, String>,
     _state: PhantomData<State>,
 }
 
@@ -30,6 +33,7 @@ impl CarbemClientBuilder<Empty> {
         Self {
             registry: ProviderRegistry::new(),
             providers: Vec::new(),
+            labels: HashMap::new(),
             _state: PhantomData,
         }
     }
@@ -42,6 +46,7 @@ impl CarbemClientBuilder<Empty> {
         Ok(CarbemClientBuilder {
             registry: self.registry,
             providers: self.providers,
+            labels: self.labels,
             _state: PhantomData,
         })
     }
@@ -69,6 +74,7 @@ impl CarbemClientBuilder<Empty> {
         Ok(CarbemClientBuilder {
             registry: self.registry,
             providers: self.providers,
+            labels: self.labels,
             _state: PhantomData,
         })
     }
@@ -97,6 +103,7 @@ impl CarbemClientBuilder<Empty> {
         Ok(CarbemClientBuilder {
             registry: self.registry,
             providers: self.providers,
+            labels: self.labels,
             _state: PhantomData,
         })
     }
@@ -152,10 +159,43 @@ impl CarbemClientBuilder<Configured> {
         Ok(self)
     }
 
+    /// Label the provider added last (e.g. "prod"), so it can be selected
+    /// with `CarbemClient::query_emissions_for_account`. Needed as soon as
+    /// the same provider is added more than once.
+    pub fn with_account_label(mut self, account: &str) -> Result<Self> {
+        // Configured state guarantees at least one provider
+        let index = self.providers.len() - 1;
+        let name = self.providers[index].name();
+        if account.is_empty() {
+            return Err(CarbemError::Config(
+                "account label cannot be empty".to_string(),
+            ));
+        }
+        if self.labels.contains_key(&index) {
+            return Err(CarbemError::Config(format!(
+                "the last {} provider is already labelled",
+                name
+            )));
+        }
+        if self
+            .labels
+            .iter()
+            .any(|(i, label)| label == account && self.providers[*i].name() == name)
+        {
+            return Err(CarbemError::Config(format!(
+                "a {} account is already labelled '{}'",
+                name, account
+            )));
+        }
+        self.labels.insert(index, account.to_string());
+        Ok(self)
+    }
+
     /// Build the final client (only available when configured)
     pub fn build(self) -> CarbemClient {
         CarbemClient {
             providers: self.providers,
+            labels: self.labels,
         }
     }
 }
@@ -163,12 +203,14 @@ impl CarbemClientBuilder<Configured> {
 /// Main client with type-safe guarantee of having providers
 pub struct CarbemClient {
     providers: Vec<Box<dyn CarbonProvider + Send + Sync>>,
+    labels: HashMap<usize, String>,
 }
 
 impl Clone for CarbemClient {
     fn clone(&self) -> Self {
         Self {
             providers: self.providers.iter().map(|p| p.clone_provider()).collect(),
+            labels: self.labels.clone(),
         }
     }
 }
@@ -179,21 +221,64 @@ impl CarbemClient {
         CarbemClientBuilder::new()
     }
 
-    /// Query emissions from every configured instance of `query.provider`
-    /// (e.g. several Azure subscriptions or OCI tenancies) and concatenate the
-    /// results in the order the providers were added. Any failure fails the
-    /// whole query, so a partial result is never returned as if it were complete.
+    /// Query emissions from the configured `query.provider`. When that
+    /// provider was added more than once, this is ambiguous and returns an
+    /// error: use `query_emissions_for_account` instead.
     pub async fn query_emissions(&self, query: &EmissionQuery) -> Result<Vec<CarbonEmission>> {
-        let mut matched = false;
-        let mut emissions = Vec::new();
-        for provider in self.providers.iter().filter(|p| p.name() == query.provider) {
-            matched = true;
-            emissions.extend(provider.get_emissions(query).await?);
+        match self.matching(&query.provider).as_slice() {
+            [] => Err(CarbemError::UnsupportedProvider(query.provider.clone())),
+            [index] => self.providers[*index].get_emissions(query).await,
+            several => Err(CarbemError::Config(format!(
+                "{} {} accounts are configured; use query_emissions_for_account with one of: {}",
+                several.len(),
+                query.provider,
+                self.account_list(several)
+            ))),
         }
-        if !matched {
+    }
+
+    /// Query emissions from the `query.provider` instance labelled `account`
+    /// with `CarbemClientBuilder::with_account_label`
+    pub async fn query_emissions_for_account(
+        &self,
+        account: &str,
+        query: &EmissionQuery,
+    ) -> Result<Vec<CarbonEmission>> {
+        let matching = self.matching(&query.provider);
+        if matching.is_empty() {
             return Err(CarbemError::UnsupportedProvider(query.provider.clone()));
         }
-        Ok(emissions)
+        match matching
+            .iter()
+            .find(|i| self.labels.get(i).map(String::as_str) == Some(account))
+        {
+            Some(index) => self.providers[*index].get_emissions(query).await,
+            None => Err(CarbemError::Config(format!(
+                "no {} account labelled '{}'; configured: {}",
+                query.provider,
+                account,
+                self.account_list(&matching)
+            ))),
+        }
+    }
+
+    // Indices of the providers with this name, in the order they were added
+    fn matching(&self, name: &str) -> Vec<usize> {
+        (0..self.providers.len())
+            .filter(|i| self.providers[*i].name() == name)
+            .collect()
+    }
+
+    fn account_list(&self, indices: &[usize]) -> String {
+        indices
+            .iter()
+            .map(|i| {
+                self.labels
+                    .get(i)
+                    .map_or("<unlabelled>".to_string(), |l| format!("'{}'", l))
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 
     /// Get all available providers
@@ -214,11 +299,10 @@ mod tests {
     use async_trait::async_trait;
     use chrono::Utc;
 
-    // Provider stub: returns one emission tagged with its account, or fails
+    // Provider stub: returns one emission tagged with its account
     #[derive(Clone)]
     struct StubProvider {
         account: &'static str,
-        fail: bool,
     }
 
     #[async_trait]
@@ -228,9 +312,6 @@ mod tests {
         }
 
         async fn get_emissions(&self, _query: &EmissionQuery) -> Result<Vec<CarbonEmission>> {
-            if self.fail {
-                return Err(CarbemError::Api(format!("{} failed", self.account)));
-            }
             Ok(vec![CarbonEmission {
                 provider: "stub".to_string(),
                 region: self.account.to_string(),
@@ -267,44 +348,91 @@ mod tests {
         }
     }
 
-    fn stub_client(stubs: &[(&'static str, bool)]) -> CarbemClient {
-        CarbemClient {
-            providers: stubs
-                .iter()
-                .map(|&(account, fail)| {
-                    Box::new(StubProvider { account, fail })
-                        as Box<dyn CarbonProvider + Send + Sync>
-                })
-                .collect(),
+    fn stub_client(stubs: &[(Option<&'static str>, &'static str)]) -> CarbemClient {
+        let mut client = CarbemClient {
+            providers: Vec::new(),
+            labels: HashMap::new(),
+        };
+        for (index, &(label, account)) in stubs.iter().enumerate() {
+            client.providers.push(Box::new(StubProvider { account }));
+            if let Some(label) = label {
+                client.labels.insert(index, label.to_string());
+            }
         }
+        client
     }
 
     #[tokio::test]
-    async fn test_query_emissions_covers_every_account() {
-        let client = stub_client(&[("account-a", false), ("account-b", false)]);
+    async fn test_single_account_needs_no_label() {
+        let client = stub_client(&[(None, "account-a")]);
         let emissions = client.query_emissions(&stub_query("stub")).await.unwrap();
-        let accounts: Vec<&str> = emissions.iter().map(|e| e.region.as_str()).collect();
-        assert_eq!(accounts, vec!["account-a", "account-b"]);
+        assert_eq!(emissions[0].region, "account-a");
     }
 
     #[tokio::test]
-    async fn test_query_emissions_fails_if_any_account_fails() {
-        let client = stub_client(&[("account-a", false), ("account-b", true)]);
+    async fn test_several_accounts_are_selected_by_label() {
+        let client = stub_client(&[(Some("prod"), "account-a"), (Some("dev"), "account-b")]);
+
         let err = client
             .query_emissions(&stub_query("stub"))
             .await
-            .unwrap_err();
-        assert!(err.to_string().contains("account-b failed"));
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("query_emissions_for_account"), "{err}");
+        assert!(err.contains("'prod', 'dev'"), "{err}");
+
+        let emissions = client
+            .query_emissions_for_account("dev", &stub_query("stub"))
+            .await
+            .unwrap();
+        assert_eq!(emissions.len(), 1);
+        assert_eq!(emissions[0].region, "account-b");
+
+        let err = client
+            .query_emissions_for_account("staging", &stub_query("stub"))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("no stub account labelled 'staging'"), "{err}");
     }
 
     #[tokio::test]
-    async fn test_query_emissions_unknown_provider() {
-        let client = stub_client(&[("account-a", false)]);
-        let err = client
-            .query_emissions(&stub_query("other"))
-            .await
-            .unwrap_err();
-        assert!(matches!(err, CarbemError::UnsupportedProvider(_)));
+    async fn test_unknown_provider() {
+        let client = stub_client(&[(Some("prod"), "account-a")]);
+        for result in [
+            client.query_emissions(&stub_query("other")).await,
+            client
+                .query_emissions_for_account("prod", &stub_query("other"))
+                .await,
+        ] {
+            assert!(matches!(result, Err(CarbemError::UnsupportedProvider(_))));
+        }
+    }
+
+    #[test]
+    fn test_with_account_label_rejects_duplicates() {
+        let azure = |token: &str| AzureConfig {
+            access_token: token.to_string(),
+        };
+        let builder = CarbemClient::builder()
+            .with_azure(azure("t1"))
+            .unwrap()
+            .with_account_label("prod")
+            .unwrap();
+        assert!(builder.with_account_label("other").is_err());
+
+        let builder = CarbemClient::builder()
+            .with_azure(azure("t1"))
+            .unwrap()
+            .with_account_label("prod")
+            .unwrap()
+            .with_azure(azure("t2"))
+            .unwrap();
+        let Err(err) = builder.with_account_label("prod") else {
+            panic!("duplicate label must be rejected");
+        };
+        let err = err.to_string();
+        assert!(err.contains("already labelled 'prod'"), "{err}");
     }
 
     #[test]
