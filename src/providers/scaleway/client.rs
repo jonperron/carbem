@@ -5,10 +5,13 @@ use crate::models::{CarbonEmission, EmissionMetadata, EmissionQuery, TimePeriod}
 use crate::providers::CarbonProvider;
 use crate::providers::config::ProviderQueryConfig;
 
+use std::time::Duration;
+
 use chrono::SecondsFormat;
 use reqwest::{
     Client,
     header::{ACCEPT, HeaderMap, HeaderValue},
+    redirect::Policy,
 };
 
 use super::models::*;
@@ -27,9 +30,15 @@ pub struct ScalewayProvider {
 impl ScalewayProvider {
     // Create a new Scaleway provider instance with configuration
     pub fn new(config: ScalewayConfig) -> Result<Self> {
+        // No redirects: reqwest would forward the custom X-Auth-Token header to another host
+        let http_client = Client::builder()
+            .redirect(Policy::none())
+            .timeout(Duration::from_secs(60))
+            .build()
+            .map_err(|e| CarbemError::Config(format!("Failed to build HTTP client: {}", e)))?;
         Ok(Self {
             config,
-            http_client: Client::new(),
+            http_client,
         })
     }
 
@@ -58,14 +67,14 @@ impl ScalewayProvider {
                 query
                     .time_period
                     .start
-                    .to_rfc3339_opts(SecondsFormat::Secs, true),
+                    .to_rfc3339_opts(SecondsFormat::AutoSi, true),
             ),
             (
                 "end_date",
                 query
                     .time_period
                     .end
-                    .to_rfc3339_opts(SecondsFormat::Secs, true),
+                    .to_rfc3339_opts(SecondsFormat::AutoSi, true),
             ),
         ];
         let lists: [(&str, Option<&Vec<String>>); 5] = [
@@ -233,6 +242,22 @@ mod tests {
         })
         .unwrap();
         assert!(!empty.is_configured());
+    }
+
+    #[test]
+    fn test_debug_redacts_secret() {
+        let output = format!("{:?}", provider());
+        assert!(!output.contains("test-secret"));
+        assert!(output.contains("<redacted>"));
+    }
+
+    #[test]
+    fn test_sub_second_dates_preserved() {
+        let mut q = query();
+        q.time_period.start = Utc.with_ymd_and_hms(2025, 5, 1, 0, 0, 0).unwrap()
+            + chrono::Duration::milliseconds(500);
+        let url = provider().build_endpoint_url(&q).unwrap();
+        assert!(url.contains("start_date=2025-05-01T00%3A00%3A00.500Z"));
     }
 
     #[test]

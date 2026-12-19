@@ -6,10 +6,19 @@ use serde::{Deserialize, Serialize};
 // ============================================================================
 
 // Configuration for Scaleway provider (authentication)
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct ScalewayConfig {
     // Scaleway API secret key, sent as the X-Auth-Token header
     pub secret_key: String,
+}
+
+// Redacted so logging a config or provider never prints the secret
+impl std::fmt::Debug for ScalewayConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ScalewayConfig")
+            .field("secret_key", &"<redacted>")
+            .finish()
+    }
 }
 
 // ============================================================================
