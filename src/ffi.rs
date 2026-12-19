@@ -69,6 +69,24 @@ fn create_client_from_json(provider: &str, json_config: &str) -> Result<CarbemCl
     }
 }
 
+/// Parse an optional list-of-strings filter. Absent or null means no filter;
+/// anything else that is not an array of strings is rejected, since silently
+/// dropping a filter would widen the query.
+fn parse_string_list(
+    payload: &HashMap<String, serde_json::Value>,
+    key: &str,
+) -> Result<Option<Vec<String>>> {
+    match payload.get(key) {
+        None => Ok(None),
+        Some(value) => serde_json::from_value(value.clone()).map_err(|_| {
+            CarbemError::Config(format!(
+                "{} must be an array of strings or null, got {}",
+                key, value
+            ))
+        }),
+    }
+}
+
 /// Parse EmissionQuery from JSON payload
 fn parse_emission_query_from_json(provider: &str, json_payload: &str) -> Result<EmissionQuery> {
     let payload: HashMap<String, serde_json::Value> =
@@ -112,33 +130,9 @@ fn parse_emission_query_from_json(provider: &str, json_payload: &str) -> Result<
         None => Utc::now(), // Default to now when absent
     };
 
-    let regions = payload
-        .get("regions")
-        .and_then(|v| v.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|v| v.as_str().map(String::from))
-                .collect()
-        })
-        .unwrap_or_default();
-
-    let services = payload
-        .get("services")
-        .and_then(|v| v.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|v| v.as_str().map(String::from))
-                .collect()
-        });
-
-    let resources = payload
-        .get("resources")
-        .and_then(|v| v.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|v| v.as_str().map(String::from))
-                .collect()
-        });
+    let regions = parse_string_list(&payload, "regions")?.unwrap_or_default();
+    let services = parse_string_list(&payload, "services")?;
+    let resources = parse_string_list(&payload, "resources")?;
 
     // Parse provider-specific configuration
     let provider_config = match provider {
@@ -223,6 +217,33 @@ mod tests {
             query.services,
             Some(vec!["compute".to_string(), "storage".to_string()])
         );
+        assert_eq!(query.resources, None);
+    }
+
+    #[test]
+    fn test_parse_emission_query_rejects_malformed_filters() {
+        let base = r#""report_type": "MonthlySummaryReport", "subscription_list": ["sub-1"]"#;
+        for (filter, key) in [
+            (r#""regions": "eastus""#, "regions"),
+            (r#""regions": ["eastus", 42]"#, "regions"),
+            (r#""services": {"compute": true}"#, "services"),
+            (r#""resources": [null]"#, "resources"),
+        ] {
+            let json = format!("{{{}, {}}}", filter, base);
+            let err = parse_emission_query_from_json("azure", &json)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains(&format!("{} must be an array of strings", key)),
+                "{err}"
+            );
+        }
+
+        // null and absent still mean "no filter"
+        let json = format!(r#"{{"services": null, {}}}"#, base);
+        let query = parse_emission_query_from_json("azure", &json).unwrap();
+        assert!(query.regions.is_empty());
+        assert_eq!(query.services, None);
         assert_eq!(query.resources, None);
     }
 
