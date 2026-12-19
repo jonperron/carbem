@@ -101,6 +101,7 @@ impl CarbemClientBuilder<Empty> {
         Ok(CarbemClientBuilder {
             registry: self.registry,
             providers: self.providers,
+            labels: self.labels,
             _state: PhantomData,
         })
     }
