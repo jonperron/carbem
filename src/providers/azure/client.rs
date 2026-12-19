@@ -340,41 +340,10 @@ impl AzureProvider {
         let azure_response: AzureCarbonEmissionReportResponse =
             response.json().await.map_err(CarbemError::Http)?;
 
-        // Check for access decisions and collect denied subscriptions info
-        let mut allowed_subscriptions = Vec::new();
-        let mut denied_subscriptions = Vec::new();
-
-        if let Some(access_decisions) = &azure_response.subscription_access_decision_list {
-            for decision in access_decisions {
-                if decision.decision == "Allowed" {
-                    allowed_subscriptions.push(decision.subscription_id.clone());
-                    continue;
-                } else {
-                    let reason = decision
-                        .denial_reason
-                        .as_ref()
-                        .map(|r| format!(" ({})", r))
-                        .unwrap_or_default();
-                    denied_subscriptions.push(format!("{}{}", decision.subscription_id, reason));
-                }
-            }
-        } else {
-            // If no access decisions are provided, assume the query is for all allowed subscriptions
-            // We'll use the original subscription list from the query
-            allowed_subscriptions = query.subscription_list.clone();
-        }
-
-        // Log denied subscriptions but don't fail the entire request if some subscriptions are allowed
-        if !denied_subscriptions.is_empty() {
-            // If ALL requested subscriptions are denied, return an error
-            if allowed_subscriptions.is_empty() {
-                return Err(CarbemError::Auth(format!(
-                    "Access denied for all subscriptions: {}",
-                    denied_subscriptions.join(", ")
-                )));
-            }
-            // Otherwise, we can continue with the allowed subscriptions
-        }
+        let allowed_subscriptions = allowed_subscriptions(
+            azure_response.subscription_access_decision_list.as_deref(),
+            &query.subscription_list,
+        )?;
 
         // Convert Azure response to carbem format
         let mut emissions = Vec::new();
@@ -391,6 +360,37 @@ impl AzureProvider {
 
         Ok(emissions)
     }
+}
+
+// Subscriptions Azure allowed. Any denied subscription fails the request:
+// returning only the allowed ones would look like complete data while
+// silently missing the denied subscriptions' emissions.
+fn allowed_subscriptions(
+    decisions: Option<&[AzureSubscriptionAccessDecision]>,
+    requested: &[String],
+) -> Result<Vec<String>> {
+    // No access decisions: every requested subscription was allowed
+    let Some(decisions) = decisions else {
+        return Ok(requested.to_vec());
+    };
+    let denied: Vec<String> = decisions
+        .iter()
+        .filter(|d| d.decision != "Allowed")
+        .map(|d| match &d.denial_reason {
+            Some(reason) => format!("{} ({})", d.subscription_id, reason),
+            None => d.subscription_id.clone(),
+        })
+        .collect();
+    if !denied.is_empty() {
+        return Err(CarbemError::Auth(format!(
+            "Access denied for subscriptions: {}",
+            denied.join(", ")
+        )));
+    }
+    Ok(decisions
+        .iter()
+        .map(|d| d.subscription_id.clone())
+        .collect())
 }
 
 #[async_trait]
@@ -432,6 +432,48 @@ mod tests {
     use super::*;
     use crate::models::{EmissionQuery, TimePeriod};
     use chrono::{TimeZone, Utc};
+
+    #[test]
+    fn test_allowed_subscriptions() {
+        let decision =
+            |id: &str, decision: &str, reason: Option<&str>| AzureSubscriptionAccessDecision {
+                subscription_id: id.to_string(),
+                decision: decision.to_string(),
+                denial_reason: reason.map(String::from),
+            };
+        let requested = vec!["sub-a".to_string(), "sub-b".to_string()];
+
+        // No decisions: everything requested is allowed
+        assert_eq!(allowed_subscriptions(None, &requested).unwrap(), requested);
+
+        // All allowed
+        let all = [
+            decision("sub-a", "Allowed", None),
+            decision("sub-b", "Allowed", None),
+        ];
+        assert_eq!(
+            allowed_subscriptions(Some(&all), &requested).unwrap(),
+            requested
+        );
+
+        // Partial denial fails the whole request and names the denied subscription
+        let partial = [
+            decision("sub-a", "Allowed", None),
+            decision("sub-b", "Denied", Some("NoReaderRole")),
+        ];
+        let err = allowed_subscriptions(Some(&partial), &requested)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("sub-b (NoReaderRole)"), "{err}");
+        assert!(!err.contains("sub-a"), "{err}");
+
+        // Full denial still fails
+        let none = [
+            decision("sub-a", "Denied", None),
+            decision("sub-b", "Denied", None),
+        ];
+        assert!(allowed_subscriptions(Some(&none), &requested).is_err());
+    }
 
     fn create_test_provider() -> AzureProvider {
         let config = AzureConfig {
