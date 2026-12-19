@@ -185,6 +185,21 @@ async fn main() -> carbem::Result<()> {
 }
 ```
 
+#### Several accounts of the same provider
+
+Label each instance with `with_account_label`, then pick one per query. With a single instance, `query_emissions` works as before; with several, it returns an error asking for a label.
+
+```rust
+let client = CarbemClient::builder()
+    .with_azure(prod_config)?
+    .with_account_label("prod")?
+    .with_azure(dev_config)?
+    .with_account_label("dev")?
+    .build();
+
+let emissions = client.query_emissions_for_account("dev", &query).await?;
+```
+
 ## Supported Providers
 
 ### Microsoft Azure ✅
