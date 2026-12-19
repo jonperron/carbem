@@ -4,6 +4,7 @@ use reqwest::{
     Client,
     header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue},
 };
+use std::time::Duration;
 
 use crate::error::{CarbemError, Result};
 use crate::models::{CarbonEmission, EmissionMetadata, EmissionQuery, TimePeriod};
@@ -26,7 +27,10 @@ pub struct AzureProvider {
 impl AzureProvider {
     // Create a new Azure provider instance with configuration
     pub fn new(config: AzureConfig) -> Result<Self> {
-        let http_client = Client::new();
+        let http_client = Client::builder()
+            .timeout(Duration::from_secs(60))
+            .build()
+            .map_err(|e| CarbemError::Config(format!("Failed to build HTTP client: {}", e)))?;
         Ok(Self {
             config,
             http_client,
@@ -459,6 +463,16 @@ mod tests {
 
         assert_eq!(provider.name(), "azure");
         assert!(provider.is_configured());
+    }
+
+    #[test]
+    fn test_debug_redacts_access_token() {
+        let config = AzureConfig {
+            access_token: "test-token".to_string(),
+        };
+        let output = format!("{:?}", AzureProvider::new(config).unwrap());
+        assert!(!output.contains("test-token"));
+        assert!(output.contains("<redacted>"));
     }
 
     #[test]
