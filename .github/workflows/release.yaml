@@ -1,13 +1,39 @@
-name: Publish Release
+name: Release
 
 on:
-  release:
-    types: [released]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
 
 jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - uses: googleapis/release-please-action@v5
+        id: release
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  # Publishing lives here, not on `release: released`: releases made with GITHUB_TOKEN trigger no workflows.
   # Build wheels for multiple platforms
   build-wheels:
     runs-on: ${{ matrix.os }}
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
     permissions:
       contents: read
     strategy:
@@ -60,6 +86,8 @@ jobs:
   # Build source distribution
   build-sdist:
     runs-on: ubuntu-latest
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
     permissions:
       contents: read
     steps:
@@ -85,6 +113,8 @@ jobs:
   # Publish to crates.io
   publish-crates:
     runs-on: ubuntu-latest
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
     permissions:
       id-token: write
       contents: read
