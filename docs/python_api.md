@@ -23,7 +23,7 @@ The function makes HTTP requests to cloud provider APIs to retrieve carbon emiss
 - **Required**: Yes
 - **Type**: String  
 - **Description**: Name of the cloud provider to query
-- **Supported values**: `"azure"`, `"ibm"`, `"scaleway"`
+- **Supported values**: `"azure"`, `"ibm"`, `"oci"`, `"scaleway"`
 - **Example**: `"azure"`
 
 ### config_json (str)

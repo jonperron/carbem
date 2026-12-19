@@ -5,6 +5,7 @@ use crate::models::{CarbonEmission, EmissionQuery};
 use crate::providers::CarbonProvider;
 use crate::providers::azure::AzureConfig;
 use crate::providers::ibm::IbmConfig;
+use crate::providers::oci::OciConfig;
 use crate::providers::registry::ProviderRegistry;
 use crate::providers::scaleway::ScalewayConfig;
 use serde_json::json;
@@ -87,6 +88,38 @@ impl CarbemClientBuilder<Empty> {
         self.with_ibm(config)
     }
 
+    /// Add OCI provider with explicit config
+    pub fn with_oci(mut self, config: OciConfig) -> Result<CarbemClientBuilder<Configured>> {
+        let provider = self.registry.create_provider("oci", json!(config))?;
+        self.providers.push(provider);
+        Ok(CarbemClientBuilder {
+            registry: self.registry,
+            providers: self.providers,
+            _state: PhantomData,
+        })
+    }
+
+    /// Add OCI provider from the OCI CLI environment variables
+    /// (OCI_CLI_TENANCY, OCI_CLI_USER, OCI_CLI_FINGERPRINT, OCI_CLI_KEY_FILE, OCI_CLI_REGION)
+    pub fn with_oci_from_env(self) -> Result<CarbemClientBuilder<Configured>> {
+        let var = |name: &str| {
+            std::env::var(name)
+                .map_err(|_| CarbemError::Config(format!("{} environment variable not set", name)))
+        };
+        let key_file = var("OCI_CLI_KEY_FILE")?;
+        let private_key = std::fs::read_to_string(&key_file).map_err(|e| {
+            CarbemError::Config(format!("Cannot read OCI key file '{}': {}", key_file, e))
+        })?;
+
+        self.with_oci(OciConfig {
+            tenancy_id: var("OCI_CLI_TENANCY")?,
+            user_id: var("OCI_CLI_USER")?,
+            fingerprint: var("OCI_CLI_FINGERPRINT")?,
+            private_key,
+            region: var("OCI_CLI_REGION")?,
+        })
+    }
+
     /// Add Scaleway provider with explicit config
     pub fn with_scaleway(
         mut self,
@@ -127,6 +160,13 @@ impl CarbemClientBuilder<Configured> {
     /// Add another IBM provider
     pub fn with_ibm(mut self, config: IbmConfig) -> Result<Self> {
         let provider = self.registry.create_provider("ibm", json!(config))?;
+        self.providers.push(provider);
+        Ok(self)
+    }
+
+    /// Add another OCI provider
+    pub fn with_oci(mut self, config: OciConfig) -> Result<Self> {
+        let provider = self.registry.create_provider("oci", json!(config))?;
         self.providers.push(provider);
         Ok(self)
     }

@@ -3,6 +3,7 @@
 pub mod azure;
 pub mod config;
 pub mod ibm;
+pub mod oci;
 pub mod registry;
 pub mod scaleway;
 
