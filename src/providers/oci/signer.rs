@@ -122,20 +122,34 @@ fn parse_private_key(pem: &str) -> Result<RsaKeyPair> {
     }
 }
 
+// PEM for a 2048-bit key generated once per test run, so no key material is committed
+#[cfg(test)]
+pub(super) fn test_private_key_pem() -> &'static str {
+    use aws_lc_rs::{encoding::AsDer, rsa::KeySize};
+    static PEM: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    PEM.get_or_init(|| {
+        let der = RsaKeyPair::generate(KeySize::Rsa2048)
+            .unwrap()
+            .as_der()
+            .unwrap();
+        format!(
+            "-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n",
+            STANDARD.encode(der.as_ref())
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use aws_lc_rs::signature::{KeyPair, RSA_PKCS1_2048_8192_SHA256, UnparsedPublicKey};
-
-    // Throwaway 2048-bit key generated for these tests only
-    const TEST_KEY: &str = include_str!("../../../tests/fixtures/oci_test_key.pem");
 
     fn signer() -> OciSigner {
         OciSigner::new(&OciConfig {
             tenancy_id: "ocid1.tenancy.oc1..t".to_string(),
             user_id: "ocid1.user.oc1..u".to_string(),
             fingerprint: "aa:bb".to_string(),
-            private_key: TEST_KEY.to_string(),
+            private_key: test_private_key_pem().to_string(),
             region: "us-ashburn-1".to_string(),
         })
         .unwrap()
@@ -155,10 +169,13 @@ mod tests {
             "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="
         );
         assert_eq!(headers[CONTENT_LENGTH], "0");
+        assert_eq!(headers[DATE], date);
+        assert_eq!(headers[CONTENT_TYPE], "application/json");
 
         let auth = headers[AUTHORIZATION].to_str().unwrap();
         assert!(auth.contains("keyId=\"ocid1.tenancy.oc1..t/ocid1.user.oc1..u/aa:bb\""));
         assert!(auth.contains(&format!("headers=\"{}\"", SIGNED_HEADERS)));
+        assert!(auth.contains(",algorithm=\"rsa-sha256\","));
 
         let signature_b64 = auth
             .split("signature=\"")
@@ -184,18 +201,14 @@ mod tests {
 
     #[test]
     fn test_parse_private_key_errors() {
+        // Dummy PEM blocks built at runtime; "AAAA" is not key material
+        let pem = |label: &str| format!("-----BEGIN {label}-----\nAAAA\n-----END {label}-----");
         for (pem, msg) in [
-            ("not a key", "no PEM header"),
-            (
-                "-----BEGIN ENCRYPTED PRIVATE KEY-----\nAAAA\n-----END ENCRYPTED PRIVATE KEY-----",
-                "passphrase-protected",
-            ),
-            (
-                "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----",
-                "Invalid OCI private key",
-            ),
+            ("not a key".to_string(), "no PEM header"),
+            (pem("ENCRYPTED PRIVATE KEY"), "passphrase-protected"),
+            (pem("PRIVATE KEY"), "Invalid OCI private key"),
         ] {
-            let err = parse_private_key(pem).unwrap_err().to_string();
+            let err = parse_private_key(&pem).unwrap_err().to_string();
             assert!(err.contains(msg), "{err}");
         }
     }

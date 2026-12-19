@@ -217,7 +217,7 @@ result = carbem.get_emissions_py(
 Uses the Usage API [carbon emissions endpoint](https://docs.oracle.com/iaas/api/#/en/usage/20200107/UsageCarbonEmissionsSummary/RequestUsageCarbonEmissions) (`POST /20200107/usageCarbonEmissions`), with [API signing key](https://docs.oracle.com/iaas/Content/API/Concepts/apisigningkey.htm) authentication. Results are converted from metric tons to kgCO₂e and all pages are fetched.
 
 - **Config**: `tenancy_id`, `user_id`, `fingerprint`, `private_key` (unencrypted PEM contents) and `region`; or `with_oci_from_env()`, which reads the OCI CLI variables `OCI_CLI_TENANCY`, `OCI_CLI_USER`, `OCI_CLI_FINGERPRINT`, `OCI_CLI_KEY_FILE` (path to the PEM) and `OCI_CLI_REGION`. Commercial realm (`oraclecloud.com`) only.
-- **Query** (all optional): `granularity` (`DAILY` / `MONTHLY`), `emission_type` (`MARKET_BASED` / `LOCATION_BASED`), `emission_calculation_method` (`SPEND_BASED` / `POWER_BASED`), `group_by` (defaults to `["region", "service"]`). `regions` and `services` become API filters. With a granularity, OCI expects start and end dates at midnight UTC.
+- **Query** (all optional): `granularity` (`DAILY` / `MONTHLY`), `emission_type` (`MARKET_BASED` / `LOCATION_BASED`), `emission_calculation_method` (`SPEND_BASED` / `POWER_BASED`), `group_by` (defaults to `["region", "service"]`). `regions`, `services` and `resources` (resource OCIDs) become API filters. With a granularity, OCI expects start and end dates at midnight UTC.
 
 ```python
 result = carbem.get_emissions_py(

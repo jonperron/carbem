@@ -39,6 +39,18 @@ impl OciProvider {
                 config.region
             )));
         }
+        for (name, value) in [
+            ("tenancy_id", &config.tenancy_id),
+            ("user_id", &config.user_id),
+            ("fingerprint", &config.fingerprint),
+        ] {
+            if value.is_empty() {
+                return Err(CarbemError::Config(format!(
+                    "OCI {} is required and cannot be empty",
+                    name
+                )));
+            }
+        }
         let signer = Arc::new(OciSigner::new(&config)?);
         let http_client = Client::builder()
             .timeout(Duration::from_secs(60))
@@ -71,6 +83,7 @@ impl OciProvider {
         let mut parts: Vec<OciFilter> = [
             ("region", query.regions.as_slice()),
             ("service", query.services.as_deref().unwrap_or_default()),
+            ("resourceId", query.resources.as_deref().unwrap_or_default()),
         ]
         .into_iter()
         .filter(|(_, values)| !values.is_empty())
@@ -187,11 +200,17 @@ impl CarbonProvider for OciProvider {
                 )));
             }
 
-            page = response
+            let next_page = response
                 .headers()
                 .get("opc-next-page")
                 .and_then(|v| v.to_str().ok())
                 .map(String::from);
+            if next_page.is_some() && next_page == page {
+                return Err(CarbemError::Api(
+                    "OCI API returned the same opc-next-page token twice".to_string(),
+                ));
+            }
+            page = next_page;
             let aggregation: OciCarbonEmissionAggregation = response.json().await.map_err(|e| {
                 CarbemError::Api(format!("Failed to parse OCI API response: {}", e))
             })?;
@@ -219,14 +238,12 @@ mod tests {
     use super::*;
     use chrono::TimeZone;
 
-    const TEST_KEY: &str = include_str!("../../../tests/fixtures/oci_test_key.pem");
-
     fn config() -> OciConfig {
         OciConfig {
             tenancy_id: "ocid1.tenancy.oc1..t".to_string(),
             user_id: "ocid1.user.oc1..u".to_string(),
             fingerprint: "aa:bb".to_string(),
-            private_key: TEST_KEY.to_string(),
+            private_key: super::super::signer::test_private_key_pem().to_string(),
             region: "us-ashburn-1".to_string(),
         }
     }
@@ -250,6 +267,36 @@ mod tests {
         let mut c = config();
         c.region = "evil.example/x".to_string();
         assert!(OciProvider::new(c).is_err());
+    }
+
+    #[test]
+    fn test_new_rejects_empty_identifiers() {
+        for field in ["tenancy_id", "user_id", "fingerprint"] {
+            let mut c = config();
+            match field {
+                "tenancy_id" => c.tenancy_id.clear(),
+                "user_id" => c.user_id.clear(),
+                _ => c.fingerprint.clear(),
+            }
+            let err = OciProvider::new(c).unwrap_err().to_string();
+            assert!(err.contains(field), "{err}");
+        }
+    }
+
+    #[test]
+    fn test_resources_become_filter() {
+        let provider = OciProvider::new(config()).unwrap();
+        let mut q = query();
+        q.regions.clear();
+        q.services = None;
+        q.resources = Some(vec!["ocid1.instance.oc1..r".to_string()]);
+        let body = serde_json::to_value(provider.build_request(&q).unwrap()).unwrap();
+        assert_eq!(
+            body["filter"],
+            serde_json::json!({"operator": "OR", "dimensions": [
+                {"key": "resourceId", "value": "ocid1.instance.oc1..r"}
+            ]})
+        );
     }
 
     #[test]
