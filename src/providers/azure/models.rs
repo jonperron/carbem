@@ -79,9 +79,18 @@ impl AzureSortDirection {
 // Provider Configuration Types
 // ============================================================================
 // Configuration for Azure provider
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct AzureConfig {
     pub access_token: String,
+}
+
+// Redacted so logging a config or provider never prints the secret
+impl std::fmt::Debug for AzureConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AzureConfig")
+            .field("access_token", &"<redacted>")
+            .finish()
+    }
 }
 
 // ============================================================================

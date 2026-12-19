@@ -31,9 +31,18 @@ impl IbmGroupBy {
 // ============================================================================
 
 // Configuration for IBM Cloud provider (authentication)
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct IbmConfig {
     pub api_key: String,
+}
+
+// Redacted so logging a config or provider never prints the secret
+impl std::fmt::Debug for IbmConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IbmConfig")
+            .field("api_key", &"<redacted>")
+            .finish()
+    }
 }
 
 // ============================================================================

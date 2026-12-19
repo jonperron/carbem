@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use std::time::Duration;
 
 use crate::error::{CarbemError, Result};
 use crate::models::{CarbonEmission, EmissionMetadata, EmissionQuery, TimePeriod};
@@ -27,7 +28,10 @@ pub struct IbmProvider {
 impl IbmProvider {
     // Create a new IBM provider instance with configuration
     pub fn new(config: IbmConfig) -> Result<Self> {
-        let http_client = Client::new();
+        let http_client = Client::builder()
+            .timeout(Duration::from_secs(60))
+            .build()
+            .map_err(|e| CarbemError::Config(format!("Failed to build HTTP client: {}", e)))?;
         Ok(Self {
             config,
             http_client,
@@ -369,6 +373,13 @@ mod tests {
         let config = create_test_config();
         let provider = IbmProvider::new(config);
         assert!(provider.is_ok());
+    }
+
+    #[test]
+    fn test_debug_redacts_api_key() {
+        let output = format!("{:?}", IbmProvider::new(create_test_config()).unwrap());
+        assert!(!output.contains("test-api-key"));
+        assert!(output.contains("<redacted>"));
     }
 
     #[test]
