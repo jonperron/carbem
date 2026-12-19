@@ -14,6 +14,7 @@ use crate::models::{CarbonEmission, EmissionQuery, TimePeriod};
 use crate::providers::azure::AzureConfig;
 use crate::providers::config::ProviderQueryConfig;
 use crate::providers::ibm::IbmConfig;
+use crate::providers::oci::OciConfig;
 use crate::providers::scaleway::ScalewayConfig;
 
 /// FFI-friendly function to get emissions using JSON configuration and payload
@@ -57,6 +58,11 @@ fn create_client_from_json(provider: &str, json_config: &str) -> Result<CarbemCl
         "ibm" => {
             let config: IbmConfig = serde_json::from_str(json_config).map_err(CarbemError::Json)?;
             let client = CarbemClient::builder().with_ibm(config)?.build();
+            Ok(client)
+        }
+        "oci" => {
+            let config: OciConfig = serde_json::from_str(json_config).map_err(CarbemError::Json)?;
+            let client = CarbemClient::builder().with_oci(config)?.build();
             Ok(client)
         }
         "scaleway" => {
@@ -169,6 +175,20 @@ fn parse_emission_query_from_json(provider: &str, json_payload: &str) -> Result<
                 ))
             })?;
             Some(ProviderQueryConfig::Ibm(config))
+        }
+        "oci" => {
+            // Deserialize OCI-specific config from the payload (all fields optional)
+            use crate::providers::oci::OciQueryConfig;
+            let config = serde_json::from_value::<OciQueryConfig>(
+                serde_json::to_value(&payload).map_err(CarbemError::Json)?,
+            )
+            .map_err(|e| {
+                CarbemError::Config(format!(
+                    "Failed to parse OCI provider configuration: {}.",
+                    e
+                ))
+            })?;
+            Some(ProviderQueryConfig::Oci(config))
         }
         "scaleway" => {
             // Deserialize Scaleway-specific config from the payload

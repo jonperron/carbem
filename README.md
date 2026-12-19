@@ -212,6 +212,31 @@ result = carbem.get_emissions_py(
 )
 ```
 
+### Oracle Cloud Infrastructure (OCI) ✅
+
+Uses the Usage API [carbon emissions endpoint](https://docs.oracle.com/iaas/api/#/en/usage/20200107/UsageCarbonEmissionsSummary/RequestUsageCarbonEmissions) (`POST /20200107/usageCarbonEmissions`), with [API signing key](https://docs.oracle.com/iaas/Content/API/Concepts/apisigningkey.htm) authentication. Results are converted from metric tons to kgCO₂e and all pages are fetched.
+
+- **Config**: `tenancy_id`, `user_id`, `fingerprint`, `private_key` (unencrypted PEM contents) and `region`; or `with_oci_from_env()`, which reads the OCI CLI variables `OCI_CLI_TENANCY`, `OCI_CLI_USER`, `OCI_CLI_FINGERPRINT`, `OCI_CLI_KEY_FILE` (path to the PEM) and `OCI_CLI_REGION`. Commercial realm (`oraclecloud.com`) only.
+- **Query** (all optional): `granularity` (`DAILY` / `MONTHLY`), `emission_type` (`MARKET_BASED` / `LOCATION_BASED`), `emission_calculation_method` (`SPEND_BASED` / `POWER_BASED`), `group_by` (defaults to `["region", "service"]`). `regions` and `services` become API filters. With a granularity, OCI expects start and end dates at midnight UTC.
+
+```python
+result = carbem.get_emissions_py(
+    "oci",
+    json.dumps({
+        "tenancy_id": "ocid1.tenancy.oc1..xxx",
+        "user_id": "ocid1.user.oc1..xxx",
+        "fingerprint": "12:34:...",
+        "private_key": open("/path/to/oci_api_key.pem").read(),
+        "region": "us-ashburn-1",
+    }),
+    json.dumps({
+        "start_date": "2025-05-01T00:00:00Z",
+        "end_date": "2025-06-01T00:00:00Z",
+        "granularity": "MONTHLY",
+    }),
+)
+```
+
 ###  Google Cloud Platform
 
 Google Cloud Platform is not supported at the moment (October 11th 2025). Data are available only after exporting them to BigQuery as discussed in [this page](https://cloud.google.com/carbon-footprint/docs/api). Thus, one will need to make a query to the BigQuery API, which makes a standard implementation not possible at the moment.
@@ -225,6 +250,7 @@ AWS is not supported at the moment (October 11th 2025). Data are available in S3
 - [x] Core library infrastructure
 - [x] Azure Carbon Emission Reports API
 - [x] IBM Cloud Carbon Calculator
+- [x] Oracle Cloud Infrastructure (OCI)
 - [x] Scaleway Environmental Footprint
 - [ ] Amazon Web Services (AWS)
 - [ ] Google Cloud Platform (GCP)

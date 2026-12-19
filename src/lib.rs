@@ -73,6 +73,10 @@ pub use providers::azure::{
 };
 pub use providers::config::ProviderQueryConfig;
 pub use providers::ibm::{IbmConfig, IbmGroupBy, IbmProvider, IbmQueryConfig};
+pub use providers::oci::{
+    OciConfig, OciEmissionCalculationMethod, OciEmissionType, OciGranularity, OciProvider,
+    OciQueryConfig,
+};
 pub use providers::scaleway::{ScalewayConfig, ScalewayProvider, ScalewayQueryConfig};
 
 // Export FFI functions for Python/TS bindings

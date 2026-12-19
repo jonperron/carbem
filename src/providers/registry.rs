@@ -6,6 +6,7 @@ use crate::error::{CarbemError, Result};
 use crate::providers::CarbonProvider;
 use crate::providers::azure::{AzureConfig, AzureProvider};
 use crate::providers::ibm::{IbmConfig, IbmProvider};
+use crate::providers::oci::{OciConfig, OciProvider};
 use crate::providers::scaleway::{ScalewayConfig, ScalewayProvider};
 
 /// Type alias for provider factory functions
@@ -27,6 +28,7 @@ impl ProviderRegistry {
         // Register built-in providers
         registry.register_azure();
         registry.register_ibm();
+        registry.register_oci();
         registry.register_scaleway();
 
         registry
@@ -69,6 +71,19 @@ impl ProviderRegistry {
         });
 
         self.factories.insert("scaleway".to_string(), factory);
+    }
+
+    /// Register OCI provider factory
+    fn register_oci(&mut self) {
+        let factory: ProviderFactory = Box::new(|config_json| {
+            let config: OciConfig = serde_json::from_value(config_json)
+                .map_err(|e| CarbemError::Config(format!("Invalid OCI config: {}", e)))?;
+
+            let provider = OciProvider::new(config)?;
+            Ok(Box::new(provider) as Box<dyn CarbonProvider + Send + Sync>)
+        });
+
+        self.factories.insert("oci".to_string(), factory);
     }
 
     /// Register a custom provider factory
