@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/jonperron/carbem/compare/0.6.0...0.6.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **release:** build aarch64 wheel on native runner, drop -i from sdist ([#38](https://github.com/jonperron/carbem/issues/38)) ([24c734f](https://github.com/jonperron/carbem/commit/24c734fbf44e6efba19a2c135d20969ef3e63810))
+
 ## [0.6.0](https://github.com/jonperron/carbem/compare/0.5.2...0.6.0) (2026-12-19)
 
 
