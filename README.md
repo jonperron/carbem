@@ -41,6 +41,10 @@ pip install maturin
 maturin develop
 ```
 
+### MCP Server
+
+An MCP server that exposes carbem to AI agents is in [mcp/carbem-mcp](mcp/carbem-mcp/README.md).
+
 ## Quick Start
 
 ### Using Rust

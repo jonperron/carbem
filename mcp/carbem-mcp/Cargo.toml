@@ -1,0 +1,16 @@
+[package]
+name = "carbem-mcp"
+version = "0.1.0"
+edition = "2024"
+description = "MCP server exposing carbem carbon emission queries"
+license = "Apache-2.0"
+repository = "https://github.com/jonperron/carbem"
+publish = false
+
+[dependencies]
+carbem = { path = "../.." }
+rmcp = { version = "3.16", features = ["server", "transport-io", "macros"] }
+schemars = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-std"] }
