@@ -179,14 +179,21 @@ impl CarbemClient {
         CarbemClientBuilder::new()
     }
 
-    /// Query emissions from all configured providers
+    /// Query emissions from every configured instance of `query.provider`
+    /// (e.g. several Azure subscriptions or OCI tenancies) and concatenate the
+    /// results in the order the providers were added. Any failure fails the
+    /// whole query, so a partial result is never returned as if it were complete.
     pub async fn query_emissions(&self, query: &EmissionQuery) -> Result<Vec<CarbonEmission>> {
-        for provider in &self.providers {
-            if provider.name() == query.provider {
-                return provider.get_emissions(query).await;
-            }
+        let mut matched = false;
+        let mut emissions = Vec::new();
+        for provider in self.providers.iter().filter(|p| p.name() == query.provider) {
+            matched = true;
+            emissions.extend(provider.get_emissions(query).await?);
         }
-        Err(CarbemError::UnsupportedProvider(query.provider.clone()))
+        if !matched {
+            return Err(CarbemError::UnsupportedProvider(query.provider.clone()));
+        }
+        Ok(emissions)
     }
 
     /// Get all available providers
@@ -203,6 +210,102 @@ impl CarbemClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::TimePeriod;
+    use async_trait::async_trait;
+    use chrono::Utc;
+
+    // Provider stub: returns one emission tagged with its account, or fails
+    #[derive(Clone)]
+    struct StubProvider {
+        account: &'static str,
+        fail: bool,
+    }
+
+    #[async_trait]
+    impl CarbonProvider for StubProvider {
+        fn name(&self) -> &'static str {
+            "stub"
+        }
+
+        async fn get_emissions(&self, _query: &EmissionQuery) -> Result<Vec<CarbonEmission>> {
+            if self.fail {
+                return Err(CarbemError::Api(format!("{} failed", self.account)));
+            }
+            Ok(vec![CarbonEmission {
+                provider: "stub".to_string(),
+                region: self.account.to_string(),
+                service: None,
+                emissions_kg_co2eq: 1.0,
+                time_period: TimePeriod {
+                    start: Utc::now(),
+                    end: Utc::now(),
+                },
+                metadata: None,
+            }])
+        }
+
+        fn is_configured(&self) -> bool {
+            true
+        }
+
+        fn clone_provider(&self) -> Box<dyn CarbonProvider + Send + Sync> {
+            Box::new(self.clone())
+        }
+    }
+
+    fn stub_query(provider: &str) -> EmissionQuery {
+        EmissionQuery {
+            provider: provider.to_string(),
+            regions: vec![],
+            time_period: TimePeriod {
+                start: Utc::now(),
+                end: Utc::now(),
+            },
+            services: None,
+            resources: None,
+            provider_config: None,
+        }
+    }
+
+    fn stub_client(stubs: &[(&'static str, bool)]) -> CarbemClient {
+        CarbemClient {
+            providers: stubs
+                .iter()
+                .map(|&(account, fail)| {
+                    Box::new(StubProvider { account, fail })
+                        as Box<dyn CarbonProvider + Send + Sync>
+                })
+                .collect(),
+        }
+    }
+
+    #[tokio::test]
+    async fn test_query_emissions_covers_every_account() {
+        let client = stub_client(&[("account-a", false), ("account-b", false)]);
+        let emissions = client.query_emissions(&stub_query("stub")).await.unwrap();
+        let accounts: Vec<&str> = emissions.iter().map(|e| e.region.as_str()).collect();
+        assert_eq!(accounts, vec!["account-a", "account-b"]);
+    }
+
+    #[tokio::test]
+    async fn test_query_emissions_fails_if_any_account_fails() {
+        let client = stub_client(&[("account-a", false), ("account-b", true)]);
+        let err = client
+            .query_emissions(&stub_query("stub"))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("account-b failed"));
+    }
+
+    #[tokio::test]
+    async fn test_query_emissions_unknown_provider() {
+        let client = stub_client(&[("account-a", false)]);
+        let err = client
+            .query_emissions(&stub_query("other"))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, CarbemError::UnsupportedProvider(_)));
+    }
 
     #[test]
     fn test_type_safe_builder() {
