@@ -1,5 +1,6 @@
 use crate::providers::azure::AzureQueryConfig;
 use crate::providers::ibm::IbmQueryConfig;
+use crate::providers::scaleway::ScalewayQueryConfig;
 use serde::{Deserialize, Serialize};
 
 /// Provider-specific configuration enum
@@ -13,4 +14,8 @@ pub enum ProviderQueryConfig {
     /// IBM Cloud-specific query configuration
     #[serde(rename = "ibm")]
     Ibm(IbmQueryConfig),
+
+    /// Scaleway-specific query configuration
+    #[serde(rename = "scaleway")]
+    Scaleway(ScalewayQueryConfig),
 }
